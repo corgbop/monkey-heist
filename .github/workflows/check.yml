@@ -1,0 +1,11 @@
+# Only checks that GitHub hands this repository a machine at all
+name: Machine check
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: uname -a
