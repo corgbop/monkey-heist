@@ -1,0 +1,63 @@
+# Builds the Mac app on GitHub's own Macs, starts it there to see that it works, and adds it to the newest release
+name: Mac app
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Fetch the launcher and the game from the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p shell/seed/launcher dl
+          gh release download --dir dl --pattern latest.json --pattern '*-mac.*'
+          cp dl/latest.json shell/seed/latest.json
+          cp "dl/$(jq -r .game.mac.url dl/latest.json)" shell/seed/game.pak
+          ditto -x -k "dl/$(jq -r .launcher.mac.url dl/latest.json)" shell/seed/launcher
+          echo "$(jq -r .game.mac.sha256 dl/latest.json)  shell/seed/game.pak" | shasum -a 256 -c
+      - name: Build
+        working-directory: shell
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --mac --universal --publish never
+          codesign --verify --deep --verbose=2 "dist/mac-universal/Monkey Heist.app"
+          codesign -dv "dist/mac-universal/Monkey Heist.app"
+      - name: Start it and take pictures
+        run: |
+          mkdir -p shots
+          MH_SHOTS="$PWD/shots" perl -e 'alarm 120; exec @ARGV' "shell/dist/mac-universal/Monkey Heist.app/Contents/MacOS/Monkey Heist" --smoke 2>&1 | tee shots/log.txt
+          cp "$HOME/Library/Application Support/Monkey Heist/launcher.log" shots/ || true
+          grep -q "SMOKE launcher" shots/log.txt && grep -q "SMOKE game: string v.* true" shots/log.txt && ! grep -q "SMOKE FAILED" shots/log.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: shots
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: shell/dist/MonkeyHeist-Mac.dmg
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$(gh release view --json tagName -q .tagName)" MonkeyHeist-Mac.dmg --clobber
