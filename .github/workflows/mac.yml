@@ -2,12 +2,18 @@
 name: Mac app
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which of GitHub's Macs builds it. The app runs on every Mac either way
+        type: choice
+        default: macos-15-intel
+        options: [macos-15-intel, macos-26-intel, macos-15, macos-26]
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,9 +41,9 @@ jobs:
       - name: Start it and take pictures
         run: |
           mkdir -p shots
-          MH_SHOTS="$PWD/shots" perl -e 'alarm 120; exec @ARGV' "shell/dist/mac-universal/Monkey Heist.app/Contents/MacOS/Monkey Heist" --smoke 2>&1 | tee shots/log.txt
+          MH_SHOTS="$PWD/shots" perl -e 'alarm 120; exec @ARGV' "shell/dist/mac-universal/Monkey Heist.app/Contents/MacOS/Monkey Heist" --smoke --enable-unsafe-swiftshader 2>&1 | tee shots/log.txt
           cp "$HOME/Library/Application Support/Monkey Heist/launcher.log" shots/ || true
-          grep -q "SMOKE launcher" shots/log.txt && grep -q "SMOKE game: string v.* true" shots/log.txt && ! grep -q "SMOKE FAILED" shots/log.txt
+          grep -q "SMOKE launcher" shots/log.txt && grep -q "SMOKE game: string [0-9.]* true" shots/log.txt && ! grep -q "SMOKE FAILED" shots/log.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
